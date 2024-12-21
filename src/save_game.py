@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 
 from typing import Dict, List, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from sw_constants import *
 from inventory_constants import VALID_INVENTORY, VALID_ARMOR, VALID_WEAPONS
 
@@ -55,15 +55,8 @@ class CrewMemberEquipment:
     """Container for crew member equipment."""
     armor: int = EMPTY_SLOT
     weapon: int = EMPTY_SLOT
-    onhand_weapons: List[int] = None
-    inventory: List[int] = None
-
-    def __post_init__(self):
-        """Initialize lists with default values if None."""
-        if self.onhand_weapons is None:
-            self.onhand_weapons = [EMPTY_SLOT] * 3
-        if self.inventory is None:
-            self.inventory = [EMPTY_SLOT] * 8
+    onhand_weapons: List[int] = field(default_factory=lambda: [EMPTY_SLOT] * 3)
+    inventory: List[int] = field(default_factory=lambda: [EMPTY_SLOT] * 8)
 
 class CrewMember:
     """Class representing a single crew member."""
