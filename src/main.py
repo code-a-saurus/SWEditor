@@ -692,7 +692,7 @@ def edit_abilities(member_num: int) -> None:
     crew_member = save_game.get_crew_member(member_num)
     
     print(f"\nEditing abilities for crew member {member_num}")
-    print("\nNote: A value of 20 is considered 'perfect' in-game, though values can go up to 254.")
+    print("\nNote: A value of 20 is considered 'perfect' in-game, though values can go up to 254 A value of 80 is reasonably god-like.")
     print("\nCurrent abilities:")
     print("----------------")
     
