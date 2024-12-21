@@ -433,61 +433,57 @@ def display_main_menu():
     print("2) Edit party light energy")
     print("3) Edit ship software")
     print("4) Edit party member stats")
-    if current_save_game and current_save_game.has_changes:  # Changed from app_state['has_changes']
+    if current_save_game and current_save_game.has_changes:
         print("W) (W)rite pending changes to disk")
     print("Q) (Q)uit")
 
 def handle_main_menu() -> bool:
-    """
-    Handle user input for the main menu.
-    
-    Returns:
-        bool: False if the user wants to quit, True to continue
-    """
+    """Handle user input for the main menu."""
+
+    save_game = ensure_save_game_loaded()
+    if save_game is None:
+        return False  # Note: also fixed the bool return
+
     choice = input("\nEnter choice: ").upper()
     
     if choice == 'Q':
-        if current_save_game and current_save_game.has_changes:  # Changed from app_state['has_changes']
+        if save_game.has_changes:  # Simplified since we know it exists
             confirm = input("You have unsaved changes. Really quit? (y/N): ").upper()
             if confirm != 'Y':
                 return True
         return False
-    elif choice == 'W' and current_save_game and current_save_game.has_changes:
+    elif choice == 'W' and save_game.has_changes:  # Simplified
         filename = SAVE_FILE_A if app_state['current_file'] == 'A' else SAVE_FILE_B
         try:
-            current_save_game.save_to_file(filename)  # Changed from save_game()
+            save_game.save_to_file(filename)
             print("\nChanges saved successfully!")
         except SaveGameError as e:
             print(f"\nError saving game: {e}")
         return True
-    elif choice == '1':
-        edit_party_cash()
-        return True
-    elif choice == '2':
-        edit_light_energy()
-        return True
-    elif choice == '3':
-        edit_ship_software()
-        return True
-    elif choice == '4':
-        while True:
-            member_num = handle_party_select_menu()
-            if member_num is None:
-                break
-            handle_character_edit_menu(member_num)
-        return True
-    else:
-        print("\nInvalid choice!")
-        return True
+
+def ensure_save_game_loaded() -> Optional[SaveGame]:
+    """Check if save game is loaded and return it if so.
+    
+    Returns:
+        Optional[SaveGame]: The current save game if loaded, None otherwise
+    """
+    if current_save_game is None:
+        print("\nNo save game loaded!")
+        return None
+    return current_save_game
 
 def display_ship_software() -> None:
     """Display current values for all ship software."""
+    save_game = ensure_save_game_loaded()
+    if save_game is None:
+        return
+        
     print("\nShip software values:")
     print("--------------------")
-    print(f"  MOVE current value: {current_save_game.ship['move']}")
-    print(f"TARGET current value: {current_save_game.ship['target']}")
-    print(f"ENGINE current value: {current_save_game.ship['engine']}")
-    print(f" LASER current value: {current_save_game.ship['laser']}")
+    print(f"  MOVE current value: {save_game.ship['move']}")
+    print(f"TARGET current value: {save_game.ship['target']}")
+    print(f"ENGINE current value: {save_game.ship['engine']}")
+    print(f" LASER current value: {save_game.ship['laser']}")
 
 def display_party_select_menu() -> None:
     """Display the party member selection menu."""
@@ -531,7 +527,7 @@ def display_character_edit_menu(member_num: int) -> None:
     Args:
         member_num: The party member number (1-5) being edited
     """
-    crew_member = current_save_game.get_crew_member(member_num)
+    crew_member = save_game.get_crew_member(member_num)
     print(f"\nEditing party member {member_num}:")
     print("1) Edit characteristics")
     print("2) Edit abilities")
@@ -542,19 +538,17 @@ def display_character_edit_menu(member_num: int) -> None:
     # TODO: Extract and display party member name 
 
 def handle_character_edit_menu(member_num: int) -> None:
-    """
-    Handle user input for the character edit menu.
-    
-    Args:
-        member_num: The party member number (1-5) being edited
-    """
+    """Handle user input for the character edit menu."""
+    save_game = ensure_save_game_loaded()
+    if save_game is None:
+        return
+        
     while True:
         display_character_edit_menu(member_num)
         choice = input("\nEnter choice: ").upper()
         
         if choice == 'R':
             return
-            
         elif choice == '1':
             edit_characteristics(member_num)
         elif choice == '2':
@@ -568,7 +562,11 @@ def handle_character_edit_menu(member_num: int) -> None:
 
 def display_equipment(member_num: int) -> None:
     """Display all equipment for the specified crew member."""
-    crew_member = current_save_game.get_crew_member(member_num)
+    save_game = ensure_save_game_loaded()
+    if save_game is None:
+        return
+        
+    crew_member = save_game.get_crew_member(member_num)
     equipment = crew_member.equipment
     
     print(f"\nEquipment for crew member {member_num}:")
@@ -585,6 +583,19 @@ def display_equipment(member_num: int) -> None:
     print("-" * 40)
     for i, item in enumerate(equipment.inventory, 1):
         print(f"{i}) [{hex(item)}] {ITEM_NAMES[item]}")
+
+def edit_equipment(member_num: int) -> None:
+    """Edit equipment for the specified crew member."""
+    save_game = ensure_save_game_loaded()
+    if save_game is None:
+        return
+        
+    crew_member = save_game.get_crew_member(member_num)
+    
+    while True:
+        display_equipment(member_num)
+        print("\nE) Edit equipment")
+        print("R) Return to previous menu")
 
 def get_item_code(prompt: str, valid_items: set) -> Optional[int]:
     """
@@ -620,78 +631,13 @@ def get_item_code(prompt: str, valid_items: set) -> Optional[int]:
         except ValueError:
             print("Error: Please enter a valid hexadecimal code")
 
-def edit_equipment(member_num: int) -> None:
-    """Edit equipment for the specified crew member."""
-    crew_member = current_save_game.get_crew_member(member_num)
-    
-    while True:
-        display_equipment(member_num)
-        print("\nE) Edit equipment")
-        print("R) Return to previous menu")
-        
-        choice = input("\nChoice: ").upper()
-        
-        if choice == 'R':
-            return
-        elif choice == 'E':
-            print("\nPress Enter at any prompt to keep current item.")
-            print("Enter item code in hex (e.g., 2F or 0x2F)")
-            
-            # Edit armor
-            new_armor = get_item_code(
-                f"\nEnter armor code [{hex(crew_member.equipment.armor)}]: ",
-                VALID_ARMOR
-            )
-            if new_armor is not None:
-                try:
-                    current_save_game.set_crew_armor(member_num, new_armor)
-                except SaveGameError as e:
-                    print(f"Error: {e}")
-            
-            # Edit equipped weapon
-            new_weapon = get_item_code(
-                f"\nEnter weapon code [{hex(crew_member.equipment.weapon)}]: ",
-                VALID_WEAPONS
-            )
-            if new_weapon is not None:
-                try:
-                    current_save_game.set_crew_weapon(member_num, new_weapon)
-                except SaveGameError as e:
-                    print(f"Error: {e}")
-            
-            # Edit on-hand weapons
-            print("\nOn-hand weapons:")
-            for i, current_weapon in enumerate(crew_member.equipment.onhand_weapons):
-                new_weapon = get_item_code(
-                    f"Enter weapon {i+1} code [{hex(current_weapon)}]: ",
-                    VALID_WEAPONS.union({EMPTY_SLOT})  # Can be empty or weapon
-                )
-                if new_weapon is not None:
-                    try:
-                        current_save_game.set_crew_onhand_weapon(member_num, i, new_weapon)
-                    except SaveGameError as e:
-                        print(f"Error: {e}")
-            
-            # Edit inventory
-            print("\nInventory:")
-            for i, current_item in enumerate(crew_member.equipment.inventory):
-                new_item = get_item_code(
-                    f"Enter inventory {i+1} code [{hex(current_item)}]: ",
-                    VALID_INVENTORY  # Can be any valid item including EMPTY_SLOT
-                )
-                if new_item is not None:
-                    try:
-                        current_save_game.set_crew_inventory_item(member_num, i, new_item)
-                    except SaveGameError as e:
-                        print(f"Error: {e}")
-            
-            print("\nEquipment updated!")
-        else:
-            print("\nInvalid choice!")
-
 def edit_characteristics(member_num: int) -> None:
-    """Edit the characteristics for a specific crew member."""
-    crew_member = current_save_game.get_crew_member(member_num)
+    """Edit characteristics for a specific crew member."""
+    save_game = ensure_save_game_loaded()
+    if save_game is None:
+        return
+        
+    crew_member = save_game.get_crew_member(member_num)
     
     print(f"\nEditing characteristics for crew member {member_num}")
     print("\nNote: A value of 20 is considered 'perfect' in-game, though values can go up to 254.")
@@ -721,7 +667,7 @@ def edit_characteristics(member_num: int) -> None:
                 new_value = int(new_value)
                 if 0 <= new_value <= MAX_STAT:
                     try:
-                        current_save_game.set_crew_characteristic(member_num, stat, new_value)
+                        save_game.set_crew_characteristic(member_num, stat, new_value)
                         break
                     except SaveGameError as e:
                         print(f"Error: {e}")
@@ -740,7 +686,7 @@ def edit_characteristics(member_num: int) -> None:
 
 def edit_abilities(member_num: int) -> None:
     """Edit the abilities for a specific crew member."""
-    crew_member = current_save_game.get_crew_member(member_num)
+    crew_member = save_game.get_crew_member(member_num)
     
     print(f"\nEditing abilities for crew member {member_num}")
     print("\nNote: A value of 20 is considered 'perfect' in-game, though values can go up to 254.")
@@ -776,7 +722,7 @@ def edit_abilities(member_num: int) -> None:
                 new_value = int(new_value)
                 if 0 <= new_value <= MAX_STAT:
                     try:
-                        current_save_game.set_crew_ability(member_num, ability, new_value)
+                        save_game.set_crew_ability(member_num, ability, new_value)
                         break
                     except SaveGameError as e:
                         print(f"Error: {e}")
@@ -795,7 +741,7 @@ def edit_abilities(member_num: int) -> None:
 
 def edit_hp(member_num: int) -> None:
     """Edit the HP value for a specific crew member."""
-    crew_member = current_save_game.get_crew_member(member_num)
+    crew_member = save_game.get_crew_member(member_num)
     current_hp = crew_member.hp
     print(f"\nCurrent HP for crew member {member_num}: {current_hp}")
     
@@ -816,7 +762,7 @@ def edit_hp(member_num: int) -> None:
                 
             # Update value using SaveGame method
             try:
-                current_save_game.set_crew_hp(member_num, new_hp)
+                save_game.set_crew_hp(member_num, new_hp)
                 print(f"HP updated to: {new_hp}")
             except SaveGameError as e:
                 print(f"Error: {e}")
@@ -839,7 +785,7 @@ def edit_ship_software() -> None:
         elif choice == 'E':
             # Loop through each software value in sequence
             for software in ['move', 'target', 'engine', 'laser']:
-                current_value = current_save_game.ship[software]
+                current_value = save_game.ship[software]
                 
                 while True:
                     try:
@@ -851,7 +797,7 @@ def edit_ship_software() -> None:
                         new_value = int(new_value)
                         if 1 <= new_value <= MAX_SHIP_SOFTWARE:
                             try:
-                                current_save_game.set_ship_software(software, new_value)
+                                save_game.set_ship_software(software, new_value)
                                 break
                             except SaveGameError as e:
                                 print(f"Error: {e}")
@@ -868,65 +814,65 @@ def edit_ship_software() -> None:
 
 def edit_party_cash() -> None:
     """Edit the party's current cash value."""
-    current_cash = current_save_game.party['cash']
+    save_game = ensure_save_game_loaded()
+    if save_game is None:
+        return
+
+    current_cash = save_game.party['cash']  # Type checker now knows this is safe
+
     print(f"\nCurrent party cash: {current_cash}")
     
     while True:
         try:
             new_cash = input(f"Enter new cash value (1-{MAX_CASH}) or press Enter to keep current: ")
             
-            # Handle empty input (keep current value)
             if not new_cash:
                 print("Keeping current value.")
                 return
                 
-            # Convert and validate input
             new_cash = int(new_cash)
             if not 1 <= new_cash <= MAX_CASH:
                 print(f"Error: Value must be between 1 and {MAX_CASH}")
                 continue
                 
-            # Update value using SaveGame method
-            try:
-                current_save_game.set_party_cash(new_cash)
-                print(f"Cash updated to: {new_cash}")
-            except SaveGameError as e:
-                print(f"Error: {e}")
+            save_game.set_party_cash(new_cash)  # Safe to access since we checked above
+            print(f"Cash updated to: {new_cash}")
             return
             
         except ValueError:
             print("Error: Please enter a valid number")
+        except SaveGameError as e:
+            print(f"Error: {e}")
 
 def edit_light_energy() -> None:
-    """Edit the party's current light energy value."""
-    current_energy = current_save_game.party['light_energy']
+    save_game = ensure_save_game_loaded()
+    if save_game is None:
+        return
+        
+    current_energy = save_game.party['light_energy']  # Now type-safe
     print(f"\nCurrent party light energy: {current_energy}")
     
     while True:
         try:
             new_energy = input(f"Enter new light energy value (1-{MAX_LIGHT_ENERGY}) or press Enter to keep current: ")
             
-            # Handle empty input (keep current value)
             if not new_energy:
                 print("Keeping current value.")
                 return
                 
-            # Convert and validate input
             new_energy = int(new_energy)
             if not 1 <= new_energy <= MAX_LIGHT_ENERGY:
                 print(f"Error: Value must be between 1 and {MAX_LIGHT_ENERGY}")
                 continue
                 
-            # Update value using SaveGame method
-            try:
-                current_save_game.set_light_energy(new_energy)
-                print(f"Light energy updated to: {new_energy}")
-            except SaveGameError as e:
-                print(f"Error: {e}")
+            save_game.set_light_energy(new_energy)
+            print(f"Light energy updated to: {new_energy}")
             return
             
         except ValueError:
             print("Error: Please enter a valid number")
+        except SaveGameError as e:
+            print(f"Error: {e}")
 
 def main():
     """Main entry point for the save game editor."""
@@ -948,7 +894,8 @@ def main():
     try:
         # Load the save game data into our global
         global current_save_game
-        current_save_game = load_save_game(filename)
+        current_save_game = SaveGame()  # Create new SaveGame instance
+        current_save_game.load_from_file(filename)  # Load data from file
         app_state['file_loaded'] = True
         
         # Enter main menu loop
