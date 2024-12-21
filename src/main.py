@@ -460,6 +460,9 @@ def handle_main_menu() -> bool:
         except SaveGameError as e:
             print(f"\nError saving game: {e}")
         return True
+    
+    # Default return value for unhandled choices
+    return True
 
 def ensure_save_game_loaded() -> Optional[SaveGame]:
     """Check if save game is loaded and return it if so.
