@@ -30,6 +30,9 @@ SentinelWorldsEditor/*.xcworkspace/xcuserdata/
 *.swiftpm
 .swiftpm/
 
+# copyrighted assets, probably!
+extracted_fmlo4_portraits/
+
 # Xcode - User-specific scheme files
 SentinelWorldsEditor/*.xcodeproj/xcshareddata/xcschemes/*.xcscheme
 
