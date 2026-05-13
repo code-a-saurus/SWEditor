@@ -12,6 +12,9 @@ authors = [
 readme = "README.md"
 license = {text = "GPL-3.0-or-later"}
 requires-python = ">=3.10"
+dependencies = [
+    "textual>=0.80.0",
+]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
@@ -34,6 +37,7 @@ Issues = "https://github.com/code-a-saurus/SWEditor/issues"
 [project.scripts]
 sw-editor = "src.main:main"
 sw-editor-gui = "src.gui:main"
+sw-editor-tui = "src.tui:main"
 
 [project.optional-dependencies]
 dev = [

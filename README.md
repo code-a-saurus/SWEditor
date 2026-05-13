@@ -1,15 +1,17 @@
 ## Sentinel Worlds I: Future Magic save game editor
-Version: 0.7 (Beta)
+Version: 0.8 (Beta)
 
 Author: Kinda Lee Hutchinson but really Claude.ai Code
 
 This editor modifies save game files from the 1989 MS-DOS game "Sentinel Worlds I: Future Magic".
 
-**Two implementations available:**
+**Implementations available:**
 - **macOS Native (Swift/SwiftUI)** - Native macOS application with modern UI
-- **Python (Cross-platform)** - CLI and Tkinter GUI for macOS/Linux/Windows
+- **Python TUI (Cross-platform)** - Textual-based terminal UI (primary Python interface)
+- **Python GUI (Cross-platform, legacy)** - Tkinter GUI for macOS/Linux/Windows
+- **Python CLI (Cross-platform, legacy)** - Text menu interface
 
-Both versions can modify:
+All versions can modify:
 - Party cash and light energy
 - Individual character stats, abilities, and inventory
 - Ship software levels
@@ -51,9 +53,9 @@ The compiled app can be found in Xcode's DerivedData folder after building.
 
 ## Python Version (Cross-Platform)
 
-**Requirements:** Python 3.10 or later
+**Requirements:** Python 3.10 or later, plus `textual` (installed automatically via pip)
 
-The Python version provides both a command-line interface and a Tkinter-based GUI that works on macOS, Linux, and Windows.
+The Python version provides a Textual-based terminal UI (TUI) as its primary interface, with legacy CLI and Tkinter GUI interfaces also available.
 
 ### Installation
 
@@ -66,77 +68,56 @@ pip install .
 pip install git+https://github.com/code-a-saurus/SWEditor.git
 ```
 
-After installation, you can run either version from anywhere:
+After installation, you can run any version from anywhere:
 ```bash
-# Command-line interface (text-based menu)
-sw-editor path/to/gamea.fm
+# Terminal UI (primary interface — keyboard-driven, works in any terminal)
+sw-editor-tui
 
-# Graphical interface (window-based with mouse navigation)
+# Graphical interface (window-based, legacy)
 sw-editor-gui
+
+# Command-line interface (text-based menu, legacy)
+sw-editor path/to/gamea.fm
 ```
 
 **Option 2: Run directly from source**
 ```bash
-# Command-line interface
-python3 src/main.py path/to/gamea.fm
+# Terminal UI
+python3 src/tui.py
 
 # Graphical interface
 python3 src/gui.py
+
+# Command-line interface
+python3 src/main.py path/to/gamea.fm
 ```
 
 ### Python Usage
 
 You need to provide your own Sentinel Worlds I save game files (gameX.fm where X = A-Z).
 
-#### Graphical Interface (Recommended for most users)
+#### Terminal UI (Recommended)
 
-Launch the GUI version for an intuitive, mouse-driven experience:
+Launch the TUI for a keyboard-driven full-screen interface that works in any terminal:
 ```bash
-sw-editor-gui
+sw-editor-tui
 # or if running from source:
-python3 src/gui.py
+python3 src/tui.py
 ```
 
-**GUI Features:**
+**TUI Features:**
+- Full-screen terminal interface built with Textual
+- Keyboard-driven navigation (no mouse required, mouse supported)
 - Tree-based navigation of all save game elements
-- Visual forms for editing with labeled fields and dropdown menus
-- Real-time unsaved changes indicator
-- Equipment selection via searchable dropdown lists
-- Built-in validation with clear error messages
-- Keyboard shortcuts (Cmd+O to open, Cmd+S to save, Cmd+Q to quit)
+- Inline editing with validation
+- Equipment selection via dropdown menus
+- Unsaved changes tracking
 - Automatic backup creation before any changes
 
-Simply use File → Open Save File to load a save game, navigate the tree on the left to select
-what to edit, make your changes in the form on the right, and use File → Save (or Cmd+S) to save.
+#### Legacy Interfaces
 
-#### Command-Line Interface
-
-For advanced users or automation, use the text-based CLI:
-
-**With file path:**
-```bash
-sw-editor path/to/gamea.fm
-# or if running from source:
-python3 src/main.py path/to/gamea.fm
-```
-
-**Interactive mode:**
-```bash
-sw-editor
-# or if running from source:
-python3 src/main.py
-```
-Then enter the path when prompted, or just press Enter to use the default location (test_data/).
-
-**CLI Features:**
-- Flexible file paths (absolute, relative, or ~/home paths)
-- Any gameX.fm filename (X = A-Z, case-insensitive)
-- Automatic file validation and backup creation (.bak files)
-- Command-line help: `sw-editor --help`
-- Version info: `sw-editor --version`
-- Menu-driven navigation through keyboard input
-
-**Note:** The directory containing your save file must be writable for backups and saving.
+The Tkinter GUI (`sw-editor-gui`) and text-menu CLI (`sw-editor path/to/gamea.fm`) remain
+available but are no longer the primary supported interfaces.
 
 ### Python Uninstallation
 
