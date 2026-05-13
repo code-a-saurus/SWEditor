@@ -25,10 +25,13 @@ import sys
 import os
 import argparse
 
+from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, ScrollableContainer
+from textual.message import Message
 from textual.screen import Screen
+from textual.validation import Number
 from textual.widgets import (
     Header, Footer, Tree, Static, Label, Input, Button
 )
@@ -45,8 +48,6 @@ except ModuleNotFoundError:
 
 # ============================================================================
 # TREE NODE DATA TAGS
-# Leaf nodes carry a data value that identifies which panel to display.
-# Tuples are used where the crew number is also needed.
 # ============================================================================
 
 NODE_PARTY_CASH     = "party_cash"
@@ -56,12 +57,248 @@ NODE_CREW_ABILITIES = "crew_abilities"
 NODE_CREW_EQUIPMENT = "crew_equipment"
 
 # ============================================================================
+# FIELD DEFINITIONS (ordered for display)
+# ============================================================================
+
+CHAR_FIELDS = [
+    ("strength",   "Strength"),
+    ("stamina",    "Stamina"),
+    ("dexterity",  "Dexterity"),
+    ("comprehend", "Comprehend"),
+    ("charisma",   "Charisma"),
+]
+
+ABILITY_FIELDS = [
+    ("contact",     "Contact"),
+    ("edged",       "Edged"),
+    ("projectile",  "Projectile"),
+    ("blaster",     "Blaster"),
+    ("tactics",     "Tactics"),
+    ("recon",       "Recon"),
+    ("gunnery",     "Gunnery"),
+    ("atv_repair",  "ATV Repair"),
+    ("mining",      "Mining"),
+    ("athletics",   "Athletics"),
+    ("observation", "Observation"),
+    ("bribery",     "Bribery"),
+]
+
+SHIP_FIELDS = [
+    ("move",   "Move"),
+    ("target", "Target"),
+    ("engine", "Engine"),
+    ("laser",  "Laser"),
+]
+
+# ============================================================================
+# INTER-WIDGET MESSAGE
+# Panels post this when a value is successfully validated and written.
+# The App handles it to set the dirty flag and update the subtitle.
+# ============================================================================
+
+class ValueChanged(Message):
+    """Posted by any editing panel when a field value changes."""
+
+
+# ============================================================================
+# SHARED CSS
+# Applied at app level so all panels inherit it.
+# ============================================================================
+
+PANEL_CSS = """
+.panel-title {
+    text-style: bold;
+    padding: 0 0 1 0;
+    color: $text;
+}
+.field-row {
+    height: 3;
+    align: left middle;
+}
+.field-label {
+    width: 18;
+    content-align: right middle;
+    padding: 0 1 0 0;
+    color: $text-muted;
+}
+Input {
+    width: 18;
+}
+Input.-invalid {
+    border: tall $error;
+}
+Input.-valid {
+    border: tall $success;
+}
+.hint {
+    color: $text-disabled;
+    padding: 1 0 0 0;
+}
+"""
+
+# ============================================================================
+# EDITING PANELS
+# Each panel is a self-contained Widget that reads from main_module.save_game_data
+# on compose, validates user input, and writes changes back to the same dict.
+# A ValueChanged message is posted on every successful write.
+# ============================================================================
+
+def _num_input(value: int, max_val: int, field_id: str) -> Input:
+    """Return a configured integer Input widget."""
+    return Input(
+        str(value),
+        type="integer",
+        validators=[Number(minimum=0, maximum=max_val)],
+        id=field_id,
+    )
+
+
+class CashEnergyPanel(Vertical):
+    """Editing panel for party-wide Cash and Light Energy."""
+
+    DEFAULT_CSS = """
+    CashEnergyPanel { padding: 1 2; }
+    """
+
+    def compose(self) -> ComposeResult:
+        data = main_module.save_game_data["party"]
+        yield Label("Cash & Light Energy", classes="panel-title")
+        with Horizontal(classes="field-row"):
+            yield Label("Cash:", classes="field-label")
+            yield _num_input(data["cash"], 655359, "cash")
+        with Horizontal(classes="field-row"):
+            yield Label("Light Energy:", classes="field-label")
+            yield _num_input(data["light_energy"], 254, "light_energy")
+        yield Label("Cash max: 655,359  |  Light Energy max: 254", classes="hint")
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if not (event.validation_result and event.validation_result.is_valid):
+            return
+        try:
+            val = int(event.value)
+        except ValueError:
+            return
+        if event.input.id == "cash":
+            main_module.save_game_data["party"]["cash"] = val
+        elif event.input.id == "light_energy":
+            main_module.save_game_data["party"]["light_energy"] = val
+        self.post_message(ValueChanged())
+
+
+class ShipSoftwarePanel(Vertical):
+    """Editing panel for the four ship software values."""
+
+    DEFAULT_CSS = """
+    ShipSoftwarePanel { padding: 1 2; }
+    """
+
+    def compose(self) -> ComposeResult:
+        ship = main_module.save_game_data["ship"]
+        yield Label("Ship Software", classes="panel-title")
+        for key, label in SHIP_FIELDS:
+            with Horizontal(classes="field-row"):
+                yield Label(f"{label}:", classes="field-label")
+                yield _num_input(ship[key], 100, key)
+        yield Label("All values max: 100", classes="hint")
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if not (event.validation_result and event.validation_result.is_valid):
+            return
+        try:
+            val = int(event.value)
+        except ValueError:
+            return
+        if event.input.id in ("move", "target", "engine", "laser"):
+            main_module.save_game_data["ship"][event.input.id] = val
+            self.post_message(ValueChanged())
+
+
+class CrewStatsPanel(Vertical):
+    """Editing panel for a crew member's HP and five characteristics."""
+
+    DEFAULT_CSS = """
+    CrewStatsPanel { padding: 1 2; }
+    """
+
+    def __init__(self, crew_num: int, **kwargs):
+        super().__init__(**kwargs)
+        self.crew_num = crew_num
+
+    def compose(self) -> ComposeResult:
+        crew = main_module.save_game_data["crew"][self.crew_num]
+        name = crew["name"].strip() or f"Crew Member {self.crew_num}"
+        yield Label(f"{name} — Stats & HP", classes="panel-title")
+
+        with Horizontal(classes="field-row"):
+            yield Label("HP:", classes="field-label")
+            yield _num_input(crew["hp"], 125, "hp")
+
+        yield Label("Characteristics", classes="panel-title")
+        for key, label in CHAR_FIELDS:
+            with Horizontal(classes="field-row"):
+                yield Label(f"{label}:", classes="field-label")
+                yield _num_input(crew["characteristics"][key], 254, key)
+
+        yield Label("HP max: 125  |  Characteristics max: 254", classes="hint")
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if not (event.validation_result and event.validation_result.is_valid):
+            return
+        try:
+            val = int(event.value)
+        except ValueError:
+            return
+        crew = main_module.save_game_data["crew"][self.crew_num]
+        field = event.input.id
+        if field == "hp":
+            crew["hp"] = val
+        elif field in {k for k, _ in CHAR_FIELDS}:
+            crew["characteristics"][field] = val
+        else:
+            return
+        self.post_message(ValueChanged())
+
+
+class CrewAbilitiesPanel(Vertical):
+    """Editing panel for a crew member's twelve abilities."""
+
+    DEFAULT_CSS = """
+    CrewAbilitiesPanel { padding: 1 2; }
+    """
+
+    def __init__(self, crew_num: int, **kwargs):
+        super().__init__(**kwargs)
+        self.crew_num = crew_num
+
+    def compose(self) -> ComposeResult:
+        crew = main_module.save_game_data["crew"][self.crew_num]
+        name = crew["name"].strip() or f"Crew Member {self.crew_num}"
+        yield Label(f"{name} — Abilities", classes="panel-title")
+        for key, label in ABILITY_FIELDS:
+            with Horizontal(classes="field-row"):
+                yield Label(f"{label}:", classes="field-label")
+                yield _num_input(crew["abilities"][key], 254, key)
+        yield Label("All abilities max: 254", classes="hint")
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if not (event.validation_result and event.validation_result.is_valid):
+            return
+        try:
+            val = int(event.value)
+        except ValueError:
+            return
+        field = event.input.id
+        if field in {k for k, _ in ABILITY_FIELDS}:
+            main_module.save_game_data["crew"][self.crew_num]["abilities"][field] = val
+            self.post_message(ValueChanged())
+
+
+# ============================================================================
 # FILE OPEN SCREEN (modal)
-# A simple overlay that accepts a file path from the user.
 # ============================================================================
 
 class FileOpenScreen(Screen):
-    """Modal screen that prompts the user to enter a save file path."""
+    """Modal overlay that prompts the user to enter a save file path."""
 
     CSS = """
     FileOpenScreen {
@@ -117,26 +354,34 @@ class FileOpenScreen(Screen):
 
 # ============================================================================
 # EDITOR PANEL
-# The right-side content area. In Stage 1 this is a simple static display;
-# later stages will replace its content with real editing widgets.
+# The right-side content area. Dynamically swaps its child widget based on
+# the current tree selection.
 # ============================================================================
 
 class EditorPanel(ScrollableContainer):
-    """Right-side panel; displays context-sensitive content for the selected node."""
+    """Right-side panel; hosts whichever editing panel widget is currently active."""
 
     DEFAULT_CSS = """
     EditorPanel {
         width: 1fr;
         height: 1fr;
-        padding: 1 2;
     }
     """
 
     def compose(self) -> ComposeResult:
-        yield Static("Open a save file to begin (Ctrl+O).", id="panel-content")
+        yield Static("Open a save file to begin (Ctrl+O).", id="panel-placeholder")
 
-    def show(self, text: str) -> None:
-        self.query_one("#panel-content", Static).update(text)
+    def show_text(self, text: str) -> None:
+        """Replace contents with a plain static message (for errors / welcome state)."""
+        for child in list(self.children):
+            child.remove()
+        self.mount(Static(text))
+
+    def load_panel(self, widget) -> None:
+        """Replace contents with an editing panel widget."""
+        for child in list(self.children):
+            child.remove()
+        self.mount(widget)
 
 
 # ============================================================================
@@ -149,7 +394,7 @@ class SWEditorApp(App):
     TITLE = "Sentinel Worlds I Editor"
     SUB_TITLE = "No file loaded"
 
-    CSS = """
+    CSS = PANEL_CSS + """
     #main-area {
         height: 1fr;
     }
@@ -193,8 +438,6 @@ class SWEditorApp(App):
     # ------------------------------------------------------------------
 
     def _build_tree(self) -> None:
-        """Construct the full navigation tree. Crew names are placeholders
-        until a file is loaded; call _refresh_crew_names() after loading."""
         tree = self.query_one("#nav-tree", Tree)
         tree.root.expand()
 
@@ -210,17 +453,14 @@ class SWEditorApp(App):
             member.add_leaf("Equipment", data=(NODE_CREW_EQUIPMENT, i))
 
     def _refresh_crew_names(self) -> None:
-        """Update crew member branch labels from loaded save data."""
         tree = self.query_one("#nav-tree", Tree)
-        # root children: index 0 = Party, index 1 = Crew
         crew_branch = list(tree.root.children)[1]
         for i, node in enumerate(crew_branch.children, start=1):
             node.set_label(self._crew_display_name(i))
 
     def _crew_display_name(self, crew_num: int) -> str:
-        """Return the crew member's name from save data, or a fallback."""
         try:
-            name = main_module.save_game_data['crew'][crew_num]['name'].strip()
+            name = main_module.save_game_data["crew"][crew_num]["name"].strip()
             return name if name else f"Crew Member {crew_num}"
         except (KeyError, AttributeError):
             return f"Crew Member {crew_num}"
@@ -230,11 +470,10 @@ class SWEditorApp(App):
     # ------------------------------------------------------------------
 
     def _load_file(self, filepath: str) -> None:
-        """Validate, backup, and load a save file. Updates UI on success."""
         filepath = os.path.expanduser(filepath)
         valid, error = validate_save_file(filepath)
         if not valid:
-            self.query_one("#editor-panel", EditorPanel).show(f"[red]Error:[/red] {error}")
+            self.query_one("#editor-panel", EditorPanel).show_text(f"Error: {error}")
             return
 
         create_backup(filepath)
@@ -243,23 +482,20 @@ class SWEditorApp(App):
         self.has_changes = False
         self.sub_title = os.path.basename(filepath)
         self._refresh_crew_names()
-        self.query_one("#editor-panel", EditorPanel).show(
-            f"Loaded [bold]{os.path.basename(filepath)}[/bold]\n\n"
+        self.query_one("#editor-panel", EditorPanel).show_text(
+            f"Loaded {os.path.basename(filepath)}\n\n"
             "Select an item in the tree to begin editing."
         )
 
     def action_open_file(self) -> None:
-        """Ctrl+O — present the file open dialog."""
         def handle_result(path: str | None) -> None:
             if path:
                 self._load_file(path)
-
         self.push_screen(FileOpenScreen(), handle_result)
 
     def action_save_file(self) -> None:
-        """Ctrl+S — write changes to disk."""
         if not self.current_file or not main_module.save_game_data:
-            self.query_one("#editor-panel", EditorPanel).show(
+            self.query_one("#editor-panel", EditorPanel).show_text(
                 "No file loaded. Press Ctrl+O to open a save file."
             )
             return
@@ -268,79 +504,52 @@ class SWEditorApp(App):
             self.has_changes = False
             self.sub_title = os.path.basename(self.current_file)
         except Exception as e:
-            self.query_one("#editor-panel", EditorPanel).show(f"[red]Save failed:[/red] {e}")
+            self.notify(f"Save failed: {e}", severity="error")
+
+    # ------------------------------------------------------------------
+    # Dirty-state tracking
+    # ------------------------------------------------------------------
+
+    @on(ValueChanged)
+    def handle_value_changed(self) -> None:
+        """Any editing panel posts ValueChanged; we track the dirty state here."""
+        if not self.has_changes:
+            self.has_changes = True
+            self.sub_title = os.path.basename(self.current_file) + " ●"
 
     # ------------------------------------------------------------------
     # Tree navigation
     # ------------------------------------------------------------------
 
     def on_tree_node_selected(self, event: Tree.NodeSelected) -> None:
-        """Respond to the user selecting a leaf node in the navigation tree."""
         data = event.node.data
         if data is None:
-            return  # Branch node selected — nothing to show yet
+            return
 
         panel = self.query_one("#editor-panel", EditorPanel)
 
         if not main_module.save_game_data:
-            panel.show("No save file loaded. Press Ctrl+O to open one.")
+            panel.show_text("No save file loaded. Press Ctrl+O to open one.")
             return
 
         self._show_panel(panel, data)
 
     def _show_panel(self, panel: EditorPanel, data) -> None:
-        """Dispatch to the correct panel renderer based on the node's data tag."""
         if data == NODE_PARTY_CASH:
-            panel.show(
-                "[bold]Party — Cash & Light Energy[/bold]\n\n"
-                f"Cash:         {main_module.save_game_data['party']['cash']:,}\n"
-                f"Light Energy: {main_module.save_game_data['party']['light_energy']}\n\n"
-                "(editing widgets coming in next stage)"
-            )
+            panel.load_panel(CashEnergyPanel())
         elif data == NODE_PARTY_SHIP:
-            ship = main_module.save_game_data['ship']
-            panel.show(
-                "[bold]Ship Software[/bold]\n\n"
-                f"Move:   {ship['move']}\n"
-                f"Target: {ship['target']}\n"
-                f"Engine: {ship['engine']}\n"
-                f"Laser:  {ship['laser']}\n\n"
-                "(editing widgets coming in next stage)"
-            )
+            panel.load_panel(ShipSoftwarePanel())
         elif isinstance(data, tuple):
             kind, crew_num = data
-            name = self._crew_display_name(crew_num)
             if kind == NODE_CREW_STATS:
-                chars = main_module.save_game_data['crew'][crew_num]['characteristics']
-                hp    = main_module.save_game_data['crew'][crew_num]['hp']
-                panel.show(
-                    f"[bold]{name} — Stats & HP[/bold]\n\n"
-                    f"HP:          {hp}\n"
-                    f"Strength:    {chars['strength']}\n"
-                    f"Stamina:     {chars['stamina']}\n"
-                    f"Dexterity:   {chars['dexterity']}\n"
-                    f"Comprehend:  {chars['comprehend']}\n"
-                    f"Charisma:    {chars['charisma']}\n\n"
-                    "(editing widgets coming in next stage)"
-                )
+                panel.load_panel(CrewStatsPanel(crew_num))
             elif kind == NODE_CREW_ABILITIES:
-                ab = main_module.save_game_data['crew'][crew_num]['abilities']
-                lines = "\n".join(f"{k.title():15} {v}" for k, v in ab.items())
-                panel.show(f"[bold]{name} — Abilities[/bold]\n\n{lines}\n\n(editing coming in next stage)")
+                panel.load_panel(CrewAbilitiesPanel(crew_num))
             elif kind == NODE_CREW_EQUIPMENT:
-                eq   = main_module.save_game_data['crew'][crew_num]['equipment']
-                armor  = ITEM_NAMES.get(eq['armor'],  f"0x{eq['armor']:02X}")
-                weapon = ITEM_NAMES.get(eq['weapon'], f"0x{eq['weapon']:02X}")
-                onhand = [ITEM_NAMES.get(c, f"0x{c:02X}") for c in eq['onhand_weapons']]
-                inv    = [ITEM_NAMES.get(c, f"0x{c:02X}") for c in eq['inventory']]
-                inv_lines   = "\n".join(f"  Slot {i+1}: {n}" for i, n in enumerate(inv))
-                panel.show(
-                    f"[bold]{name} — Equipment[/bold]\n\n"
-                    f"Armor:    {armor}\n"
-                    f"Weapon:   {weapon}\n"
-                    f"On-hand:  {', '.join(onhand)}\n\n"
-                    f"Inventory:\n{inv_lines}\n\n"
-                    "(editing widgets coming in next stage)"
+                # Stage 3: equipment dropdowns
+                panel.show_text(
+                    f"{self._crew_display_name(crew_num)} — Equipment\n\n"
+                    "(equipment editing coming in next stage)"
                 )
 
 
