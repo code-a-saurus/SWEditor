@@ -21,7 +21,6 @@ You should have received a copy of the GNU General Public License
 along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 
-import sys
 import os
 import argparse
 
@@ -31,6 +30,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, ScrollableContainer
 from textual.message import Message
 from textual.screen import Screen
+from textual.theme import Theme
 from textual.validation import Number
 from textual.widgets import (
     Header, Footer, Tree, Static, Label, Input, Button, Select
@@ -47,106 +47,233 @@ except ModuleNotFoundError:
     from inventory_constants import ITEM_NAMES, VALID_INVENTORY, VALID_ARMOR, VALID_WEAPONS
 
 # ============================================================================
+# THEME — EGA palette matching Sentinel Worlds I visuals
+# Deep royal blue background, cyan text, green headers, yellow accent.
+# ============================================================================
+
+SW_THEME = Theme(
+    name="sentinel-worlds",
+    primary="#55FFFF",      # bright cyan  — interactive elements, text
+    secondary="#55FF55",    # bright green — section headers
+    background="#0000AA",   # EGA blue     — main background
+    surface="#0808BB",      # slightly lighter blue — panels, inputs
+    panel="#0808BB",
+    foreground="#55FFFF",
+    accent="#FFFF55",       # bright yellow — focus / highlights
+    warning="#FFFF55",
+    error="#FF5555",        # bright red
+    success="#55FF55",
+    dark=True,
+    luminosity_spread=0.08,
+    variables={
+        "text-muted": "#88AAFF",
+        "text-disabled": "#4455AA",
+        "border-color": "#1133CC",
+    },
+)
+
+# ============================================================================
 # TREE NODE DATA TAGS
 # ============================================================================
 
 NODE_PARTY_CASH     = "party_cash"
 NODE_PARTY_SHIP     = "party_ship"
-NODE_CREW_STATS     = "crew_stats"
-NODE_CREW_ABILITIES = "crew_abilities"
+NODE_CREW_PROFILE   = "crew_profile"    # combined stats + abilities (matches game layout)
 NODE_CREW_EQUIPMENT = "crew_equipment"
 
 # ============================================================================
-# FIELD DEFINITIONS (ordered for display)
+# FIELD DEFINITIONS
 # ============================================================================
 
 CHAR_FIELDS = [
-    ("strength",   "Strength"),
-    ("stamina",    "Stamina"),
-    ("dexterity",  "Dexterity"),
-    ("comprehend", "Comprehend"),
-    ("charisma",   "Charisma"),
+    ("strength",   "strength"),
+    ("stamina",    "stamina"),
+    ("dexterity",  "dexterity"),
+    ("comprehend", "comprehend"),
+    ("charisma",   "charisma"),
 ]
 
-ABILITY_FIELDS = [
-    ("contact",     "Contact"),
-    ("edged",       "Edged"),
-    ("projectile",  "Projectile"),
-    ("blaster",     "Blaster"),
-    ("tactics",     "Tactics"),
-    ("recon",       "Recon"),
-    ("gunnery",     "Gunnery"),
-    ("atv_repair",  "ATV Repair"),
-    ("mining",      "Mining"),
-    ("athletics",   "Athletics"),
-    ("observation", "Observation"),
-    ("bribery",     "Bribery"),
+# Split abilities into two visual columns, matching the in-game layout
+ABILITY_FIELDS_A = [
+    ("contact",    "contact"),
+    ("edged",      "edged"),
+    ("projectile", "projectile"),
+    ("blaster",    "blaster"),
+    ("tactics",    "tactics"),
+    ("recon",      "recon"),
 ]
+ABILITY_FIELDS_B = [
+    ("atv_repair",  "atv repair"),
+    ("gunnery",     "gunnery"),
+    ("mining",      "mining"),
+    ("athletics",   "athletics"),
+    ("observation", "observation"),
+    ("bribery",     "bribery"),
+]
+ABILITY_FIELDS = ABILITY_FIELDS_A + ABILITY_FIELDS_B
 
 SHIP_FIELDS = [
-    ("move",   "Move"),
-    ("target", "Target"),
-    ("engine", "Engine"),
-    ("laser",  "Laser"),
+    ("move",   "move"),
+    ("target", "target"),
+    ("engine", "engine"),
+    ("laser",  "laser"),
 ]
 
-EMPTY_SLOT = 0xFF   # Sentinel value for an empty equipment slot
+CHAR_KEYS   = frozenset(k for k, _ in CHAR_FIELDS)
+ABILITY_KEYS = frozenset(k for k, _ in ABILITY_FIELDS)
+
+EMPTY_SLOT = 0xFF
 
 # ============================================================================
 # INTER-WIDGET MESSAGE
-# Panels post this when a value is successfully validated and written.
-# The App handles it to set the dirty flag and update the subtitle.
 # ============================================================================
 
 class ValueChanged(Message):
-    """Posted by any editing panel when a field value changes."""
-
+    """Posted by any editing panel when a field value is successfully written."""
 
 # ============================================================================
-# SHARED CSS
-# Applied at app level so all panels inherit it.
+# SHARED CSS — EGA-inspired palette applied across all panels.
+#
+# Quick tuning guide:
+#   .section-header  — section title color/style (currently green, bold)
+#   .col-field-label — stat/ability name labels (currently cyan)
+#   .field-label     — labels in full-width panels (cash, ship)
+#   Input            — numeric input box appearance
+#   Input:focus      — active input border color
+#   Input.-invalid   — out-of-range input border
+#   Select           — dropdown appearance
 # ============================================================================
 
-PANEL_CSS = """
-.panel-title {
-    text-style: bold;
-    padding: 0 0 1 0;
-    color: $text;
+APP_CSS = """
+/* ── Overall layout ─────────────────────────────────────── */
+Screen {
+    background: $background;
 }
+Header {
+    background: $background;
+    color: $secondary;
+    text-style: bold;
+}
+Footer {
+    background: $surface;
+    color: $primary;
+}
+#main-area {
+    height: 1fr;
+}
+
+/* ── Navigation tree ────────────────────────────────────── */
+#nav-tree {
+    width: 26;
+    background: $surface;
+    border-right: solid $border-color;
+    color: $primary;
+    scrollbar-gutter: stable;
+}
+Tree .tree--highlight {
+    background: $accent;
+    color: $background;
+    text-style: bold;
+}
+Tree .tree--cursor {
+    background: $accent;
+    color: $background;
+}
+
+/* ── Editor panel ───────────────────────────────────────── */
+EditorPanel {
+    width: 1fr;
+    height: 1fr;
+    background: $background;
+    padding: 1 2;
+}
+
+/* ── Shared panel typography ────────────────────────────── */
+.section-header {
+    color: $secondary;
+    text-style: bold;
+    padding: 0 0 0 0;
+}
+.hint {
+    color: $text-muted;
+    padding: 1 0 0 0;
+}
+
+/* ── Full-width panel field rows (Cash, Ship) ───────────── */
 .field-row {
     height: 3;
     align: left middle;
 }
 .field-label {
-    width: 18;
+    width: 16;
     content-align: right middle;
     padding: 0 1 0 0;
-    color: $text-muted;
+    color: $primary;
 }
+
+/* ── Column-layout field rows (Profile panel) ───────────── */
+.col-field-row {
+    height: 3;
+    align: left middle;
+}
+.col-field-label {
+    width: 12;
+    content-align: left middle;
+    color: $primary;
+}
+
+/* ── Input fields ───────────────────────────────────────── */
 Input {
-    width: 18;
+    width: 10;
+    background: $surface;
+    color: white;
+    border: tall $border-color;
+}
+Input:focus {
+    border: tall $accent;
 }
 Input.-invalid {
     border: tall $error;
+    color: $error;
 }
 Input.-valid {
-    border: tall $success;
+    border: tall $border-color;
 }
-.hint {
-    color: $text-disabled;
-    padding: 1 0 0 0;
+
+/* ── Select (dropdown) fields ───────────────────────────── */
+Select {
+    background: $surface;
+    border: tall $border-color;
+}
+Select:focus {
+    border: tall $accent;
+}
+SelectOverlay {
+    background: $surface;
+    border: tall $accent;
+}
+
+/* ── Buttons (file open dialog) ─────────────────────────── */
+Button {
+    background: $surface;
+    color: $primary;
+    border: tall $border-color;
+}
+Button:focus {
+    border: tall $accent;
+}
+Button.-primary {
+    background: $primary;
+    color: $background;
+    text-style: bold;
 }
 """
 
 # ============================================================================
-# EDITING PANELS
-# Each panel is a self-contained Widget that reads from main_module.save_game_data
-# on compose, validates user input, and writes changes back to the same dict.
-# A ValueChanged message is posted on every successful write.
+# HELPER FUNCTIONS
 # ============================================================================
 
 def _num_input(value: int, max_val: int, field_id: str) -> Input:
-    """Return a configured integer Input widget."""
     return Input(
         str(value),
         type="integer",
@@ -154,24 +281,40 @@ def _num_input(value: int, max_val: int, field_id: str) -> Input:
         id=field_id,
     )
 
+def _item_options(valid_set: set) -> list[tuple[str, int]]:
+    """Alphabetically sorted (label, code) list; Empty Slot always first."""
+    opts = sorted(
+        [(ITEM_NAMES.get(code, f"0x{code:02X}"), code) for code in valid_set],
+        key=lambda t: t[0],
+    )
+    return [("Empty Slot", EMPTY_SLOT)] + opts
+
+def _item_select(code: int, valid_set: set, widget_id: str) -> Select:
+    return Select(
+        _item_options(valid_set),
+        value=code,
+        allow_blank=False,
+        id=widget_id,
+    )
+
+# ============================================================================
+# CASH & LIGHT ENERGY PANEL
+# ============================================================================
 
 class CashEnergyPanel(Vertical):
-    """Editing panel for party-wide Cash and Light Energy."""
 
-    DEFAULT_CSS = """
-    CashEnergyPanel { padding: 1 2; }
-    """
+    DEFAULT_CSS = "CashEnergyPanel { padding: 1 2; }"
 
     def compose(self) -> ComposeResult:
         data = main_module.save_game_data["party"]
-        yield Label("Cash & Light Energy", classes="panel-title")
+        yield Label("Cash & Light Energy", classes="section-header")
         with Horizontal(classes="field-row"):
-            yield Label("Cash:", classes="field-label")
+            yield Label("cash:", classes="field-label")
             yield _num_input(data["cash"], 655359, "cash")
         with Horizontal(classes="field-row"):
-            yield Label("Light Energy:", classes="field-label")
+            yield Label("light energy:", classes="field-label")
             yield _num_input(data["light_energy"], 254, "light_energy")
-        yield Label("Cash max: 655,359  |  Light Energy max: 254", classes="hint")
+        yield Label("cash max: 655,359  |  light energy max: 254", classes="hint")
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if not (event.validation_result and event.validation_result.is_valid):
@@ -186,22 +329,22 @@ class CashEnergyPanel(Vertical):
             main_module.save_game_data["party"]["light_energy"] = val
         self.post_message(ValueChanged())
 
+# ============================================================================
+# SHIP SOFTWARE PANEL
+# ============================================================================
 
 class ShipSoftwarePanel(Vertical):
-    """Editing panel for the four ship software values."""
 
-    DEFAULT_CSS = """
-    ShipSoftwarePanel { padding: 1 2; }
-    """
+    DEFAULT_CSS = "ShipSoftwarePanel { padding: 1 2; }"
 
     def compose(self) -> ComposeResult:
         ship = main_module.save_game_data["ship"]
-        yield Label("Ship Software", classes="panel-title")
+        yield Label("Ship Software", classes="section-header")
         for key, label in SHIP_FIELDS:
             with Horizontal(classes="field-row"):
                 yield Label(f"{label}:", classes="field-label")
                 yield _num_input(ship[key], 100, key)
-        yield Label("All values max: 100", classes="hint")
+        yield Label("all values max: 100", classes="hint")
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if not (event.validation_result and event.validation_result.is_valid):
@@ -214,12 +357,36 @@ class ShipSoftwarePanel(Vertical):
             main_module.save_game_data["ship"][event.input.id] = val
             self.post_message(ValueChanged())
 
+# ============================================================================
+# CREW PROFILE PANEL
+# Three-column layout matching the in-game character profile screen:
+#   Left: HP + Characteristics  |  Centre: Skills col A  |  Right: Skills col B
+# ============================================================================
 
-class CrewStatsPanel(Vertical):
-    """Editing panel for a crew member's HP and five characteristics."""
+class CrewProfilePanel(Vertical):
 
     DEFAULT_CSS = """
-    CrewStatsPanel { padding: 1 2; }
+    CrewProfilePanel {
+        padding: 1 2;
+    }
+    #hp-row {
+        height: 3;
+        align: left middle;
+        margin-bottom: 1;
+    }
+    #hp-label {
+        width: 20;
+        content-align: left middle;
+        color: $secondary;
+        text-style: bold;
+    }
+    #stats-grid {
+        height: auto;
+    }
+    #col-chars, #col-ab-a, #col-ab-b {
+        width: 1fr;
+        padding-right: 1;
+    }
     """
 
     def __init__(self, crew_num: int, **kwargs):
@@ -227,21 +394,47 @@ class CrewStatsPanel(Vertical):
         self.crew_num = crew_num
 
     def compose(self) -> ComposeResult:
-        crew = main_module.save_game_data["crew"][self.crew_num]
-        name = crew["name"].strip() or f"Crew Member {self.crew_num}"
-        yield Label(f"{name} — Stats & HP", classes="panel-title")
+        crew  = main_module.save_game_data["crew"][self.crew_num]
+        chars = crew["characteristics"]
+        ab    = crew["abilities"]
+        name  = crew["name"].strip() or f"Crew Member {self.crew_num}"
 
-        with Horizontal(classes="field-row"):
-            yield Label("HP:", classes="field-label")
+        yield Label(f"{name}", classes="section-header")
+
+        # HP — full-width row above the column grid
+        with Horizontal(id="hp-row"):
+            yield Label("health status —", id="hp-label")
             yield _num_input(crew["hp"], 125, "hp")
+            yield Label("  hit points  (max 125)", classes="hint")
 
-        yield Label("Characteristics", classes="panel-title")
-        for key, label in CHAR_FIELDS:
-            with Horizontal(classes="field-row"):
-                yield Label(f"{label}:", classes="field-label")
-                yield _num_input(crew["characteristics"][key], 254, key)
+        # Three-column grid
+        with Horizontal(id="stats-grid"):
 
-        yield Label("HP max: 125  |  Characteristics max: 254", classes="hint")
+            # Left column: Characteristics
+            with Vertical(id="col-chars"):
+                yield Label("Characteristics —", classes="section-header")
+                for key, label in CHAR_FIELDS:
+                    with Horizontal(classes="col-field-row"):
+                        yield Label(label, classes="col-field-label")
+                        yield _num_input(chars[key], 254, key)
+
+            # Centre column: Skills A (contact → recon)
+            with Vertical(id="col-ab-a"):
+                yield Label("Skills —", classes="section-header")
+                for key, label in ABILITY_FIELDS_A:
+                    with Horizontal(classes="col-field-row"):
+                        yield Label(label, classes="col-field-label")
+                        yield _num_input(ab[key], 254, key)
+
+            # Right column: Skills B (gunnery → bribery)
+            with Vertical(id="col-ab-b"):
+                yield Label("", classes="section-header")   # spacer to align rows
+                for key, label in ABILITY_FIELDS_B:
+                    with Horizontal(classes="col-field-row"):
+                        yield Label(label, classes="col-field-label")
+                        yield _num_input(ab[key], 254, key)
+
+        yield Label("characteristics/skills max: 254", classes="hint")
 
     def on_input_changed(self, event: Input.Changed) -> None:
         if not (event.validation_result and event.validation_result.is_valid):
@@ -251,93 +444,46 @@ class CrewStatsPanel(Vertical):
         except ValueError:
             return
         crew = main_module.save_game_data["crew"][self.crew_num]
-        field = event.input.id
-        if field == "hp":
+        fid  = event.input.id
+        if fid == "hp":
             crew["hp"] = val
-        elif field in {k for k, _ in CHAR_FIELDS}:
-            crew["characteristics"][field] = val
+        elif fid in CHAR_KEYS:
+            crew["characteristics"][fid] = val
+        elif fid in ABILITY_KEYS:
+            crew["abilities"][fid] = val
         else:
             return
         self.post_message(ValueChanged())
 
-
-class CrewAbilitiesPanel(Vertical):
-    """Editing panel for a crew member's twelve abilities."""
-
-    DEFAULT_CSS = """
-    CrewAbilitiesPanel { padding: 1 2; }
-    """
-
-    def __init__(self, crew_num: int, **kwargs):
-        super().__init__(**kwargs)
-        self.crew_num = crew_num
-
-    def compose(self) -> ComposeResult:
-        crew = main_module.save_game_data["crew"][self.crew_num]
-        name = crew["name"].strip() or f"Crew Member {self.crew_num}"
-        yield Label(f"{name} — Abilities", classes="panel-title")
-        for key, label in ABILITY_FIELDS:
-            with Horizontal(classes="field-row"):
-                yield Label(f"{label}:", classes="field-label")
-                yield _num_input(crew["abilities"][key], 254, key)
-        yield Label("All abilities max: 254", classes="hint")
-
-    def on_input_changed(self, event: Input.Changed) -> None:
-        if not (event.validation_result and event.validation_result.is_valid):
-            return
-        try:
-            val = int(event.value)
-        except ValueError:
-            return
-        field = event.input.id
-        if field in {k for k, _ in ABILITY_FIELDS}:
-            main_module.save_game_data["crew"][self.crew_num]["abilities"][field] = val
-            self.post_message(ValueChanged())
-
-
 # ============================================================================
-# EQUIPMENT PANEL
+# CREW EQUIPMENT PANEL
+# Two-column layout matching the in-game inventory screen:
+#   Left: Equipped + On-Hand Weapons + Armor  |  Right: Items in Backpack
 # ============================================================================
 
-def _item_options(valid_set: set) -> list[tuple[str, int]]:
-    """Build an alphabetically-sorted (label, code) option list for a Select.
-    Empty Slot (0xFF) is always first."""
-    opts = sorted(
-        [(ITEM_NAMES.get(code, f"0x{code:02X}"), code) for code in valid_set],
-        key=lambda t: t[0],
-    )
-    return [("Empty Slot", EMPTY_SLOT)] + opts
-
-
-def _item_select(code: int, valid_set: set, widget_id: str) -> Select:
-    """Return a Select widget pre-set to the given item code."""
-    return Select(
-        _item_options(valid_set),
-        value=code,
-        allow_blank=False,
-        id=widget_id,
-    )
-
-
-class CrewEquipmentPanel(Vertical):
-    """Editing panel for a crew member's armor, weapons, and inventory."""
+class CrewEquipmentPanel(Horizontal):
 
     DEFAULT_CSS = """
     CrewEquipmentPanel {
         padding: 1 2;
+        height: auto;
     }
-    CrewEquipmentPanel .field-label {
-        width: 14;
-        content-align: right middle;
-        padding: 0 1 0 0;
-        color: $text-muted;
+    #eq-left, #eq-right {
+        width: 1fr;
+        padding-right: 2;
+        height: auto;
+    }
+    .eq-field-row {
+        height: auto;
+        padding-bottom: 1;
+    }
+    .eq-label {
+        width: 10;
+        content-align: left middle;
+        color: $primary;
     }
     CrewEquipmentPanel Select {
         width: 1fr;
-    }
-    CrewEquipmentPanel .field-row {
-        height: auto;
-        padding-bottom: 1;
     }
     """
 
@@ -350,55 +496,57 @@ class CrewEquipmentPanel(Vertical):
         name = crew["name"].strip() or f"Crew Member {self.crew_num}"
         eq   = crew["equipment"]
 
-        yield Label(f"{name} — Equipment", classes="panel-title")
+        # Left column: equipped items + on-hand weapons
+        with Vertical(id="eq-left"):
+            yield Label(f"{name} — Equipment", classes="section-header")
 
-        yield Label("Equipped", classes="panel-title")
-        with Horizontal(classes="field-row"):
-            yield Label("Armor:", classes="field-label")
-            yield _item_select(eq["armor"], VALID_ARMOR, "armor")
-        with Horizontal(classes="field-row"):
-            yield Label("Weapon:", classes="field-label")
-            yield _item_select(eq["weapon"], VALID_WEAPONS, "weapon")
+            yield Label("Equipped —", classes="section-header")
+            with Horizontal(classes="eq-field-row"):
+                yield Label("armor:", classes="eq-label")
+                yield _item_select(eq["armor"], VALID_ARMOR, "armor")
+            with Horizontal(classes="eq-field-row"):
+                yield Label("weapon:", classes="eq-label")
+                yield _item_select(eq["weapon"], VALID_WEAPONS, "weapon")
 
-        yield Label("On-Hand Weapons", classes="panel-title")
-        for i in range(3):
-            with Horizontal(classes="field-row"):
-                yield Label(f"Slot {i + 1}:", classes="field-label")
-                yield _item_select(eq["onhand_weapons"][i], VALID_WEAPONS, f"onhand_{i}")
+            yield Label("Weaponry —", classes="section-header")
+            for i in range(3):
+                with Horizontal(classes="eq-field-row"):
+                    yield Label(f"({i + 1})", classes="eq-label")
+                    yield _item_select(eq["onhand_weapons"][i], VALID_WEAPONS, f"onhand_{i}")
 
-        yield Label("Inventory", classes="panel-title")
-        for i in range(8):
-            with Horizontal(classes="field-row"):
-                yield Label(f"Slot {i + 1}:", classes="field-label")
-                yield _item_select(eq["inventory"][i], VALID_INVENTORY, f"inv_{i}")
+        # Right column: backpack inventory
+        with Vertical(id="eq-right"):
+            yield Label("")                                          # spacer for alignment
+            yield Label("Items in Backpack —", classes="section-header")
+            for i in range(8):
+                with Horizontal(classes="eq-field-row"):
+                    yield Label(f"({i + 1})", classes="eq-label")
+                    yield _item_select(eq["inventory"][i], VALID_INVENTORY, f"inv_{i}")
 
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.value is Select.BLANK:
             return
-        val      = int(event.value)
-        field_id = event.select.id
-        eq       = main_module.save_game_data["crew"][self.crew_num]["equipment"]
+        val = int(event.value)
+        fid = event.select.id
+        eq  = main_module.save_game_data["crew"][self.crew_num]["equipment"]
 
-        if field_id == "armor":
+        if fid == "armor":
             eq["armor"] = val
-        elif field_id == "weapon":
+        elif fid == "weapon":
             eq["weapon"] = val
-        elif field_id and field_id.startswith("onhand_"):
-            eq["onhand_weapons"][int(field_id[-1])] = val
-        elif field_id and field_id.startswith("inv_"):
-            eq["inventory"][int(field_id[-1])] = val
+        elif fid and fid.startswith("onhand_"):
+            eq["onhand_weapons"][int(fid[-1])] = val
+        elif fid and fid.startswith("inv_"):
+            eq["inventory"][int(fid[-1])] = val
         else:
             return
-
         self.post_message(ValueChanged())
-
 
 # ============================================================================
 # FILE OPEN SCREEN (modal)
 # ============================================================================
 
 class FileOpenScreen(Screen):
-    """Modal overlay that prompts the user to enter a save file path."""
 
     CSS = """
     FileOpenScreen {
@@ -407,15 +555,19 @@ class FileOpenScreen(Screen):
     #dialog {
         width: 60;
         height: auto;
-        border: solid $primary;
+        border: solid $accent;
         background: $surface;
         padding: 1 2;
     }
     #dialog Label {
         margin-bottom: 1;
+        color: $secondary;
+        text-style: bold;
     }
     #dialog Input {
         margin-bottom: 1;
+        width: 1fr;
+        color: white;
     }
     #buttons {
         layout: horizontal;
@@ -451,59 +603,44 @@ class FileOpenScreen(Screen):
         path = event.value.strip()
         self.dismiss(path if path else None)
 
-
 # ============================================================================
-# EDITOR PANEL
-# The right-side content area. Dynamically swaps its child widget based on
-# the current tree selection.
+# EDITOR PANEL — right-side content area, dynamically swaps child widget
 # ============================================================================
 
 class EditorPanel(ScrollableContainer):
-    """Right-side panel; hosts whichever editing panel widget is currently active."""
 
     DEFAULT_CSS = """
     EditorPanel {
         width: 1fr;
         height: 1fr;
+        background: $background;
+        padding: 1 2;
     }
     """
 
     def compose(self) -> ComposeResult:
-        yield Static("Open a save file to begin (Ctrl+O).", id="panel-placeholder")
+        yield Static("Open a save file to begin  (Ctrl+O)", id="panel-placeholder")
 
     def show_text(self, text: str) -> None:
-        """Replace contents with a plain static message (for errors / welcome state)."""
         for child in list(self.children):
             child.remove()
         self.mount(Static(text))
 
     def load_panel(self, widget) -> None:
-        """Replace contents with an editing panel widget."""
         for child in list(self.children):
             child.remove()
         self.mount(widget)
-
 
 # ============================================================================
 # MAIN APPLICATION
 # ============================================================================
 
 class SWEditorApp(App):
-    """Sentinel Worlds I Save Game Editor — terminal UI."""
 
     TITLE = "Sentinel Worlds I Editor"
     SUB_TITLE = "No file loaded"
 
-    CSS = PANEL_CSS + """
-    #main-area {
-        height: 1fr;
-    }
-    #nav-tree {
-        width: 30;
-        border-right: solid $primary-darken-2;
-        scrollbar-gutter: stable;
-    }
-    """
+    CSS = APP_CSS
 
     BINDINGS = [
         Binding("ctrl+o", "open_file", "Open"),
@@ -513,6 +650,8 @@ class SWEditorApp(App):
 
     def __init__(self, filepath: str | None = None):
         super().__init__()
+        self.register_theme(SW_THEME)
+        self.theme = "sentinel-worlds"
         self._initial_filepath = filepath
         self.current_file: str | None = None
         self.has_changes: bool = False
@@ -543,14 +682,13 @@ class SWEditorApp(App):
 
         party = tree.root.add("Party", expand=True)
         party.add_leaf("Cash & Light Energy", data=NODE_PARTY_CASH)
-        party.add_leaf("Ship Software", data=NODE_PARTY_SHIP)
+        party.add_leaf("Ship Software",       data=NODE_PARTY_SHIP)
 
         crew_branch = tree.root.add("Crew", expand=True)
         for i in range(1, 6):
             member = crew_branch.add(f"Crew Member {i}", expand=False)
-            member.add_leaf("Stats & HP", data=(NODE_CREW_STATS, i))
-            member.add_leaf("Abilities", data=(NODE_CREW_ABILITIES, i))
-            member.add_leaf("Equipment", data=(NODE_CREW_EQUIPMENT, i))
+            member.add_leaf("Profile",   data=(NODE_CREW_PROFILE,   i))
+            member.add_leaf("Equipment", data=(NODE_CREW_EQUIPMENT,  i))
 
     def _refresh_crew_names(self) -> None:
         tree = self.query_one("#nav-tree", Tree)
@@ -578,9 +716,9 @@ class SWEditorApp(App):
 
         create_backup(filepath)
         main_module.save_game_data = load_save_game(filepath)
-        self.current_file = filepath
-        self.has_changes = False
-        self.sub_title = os.path.basename(filepath)
+        self.current_file  = filepath
+        self.has_changes   = False
+        self.sub_title     = os.path.basename(filepath)
         self._refresh_crew_names()
         self.query_one("#editor-panel", EditorPanel).show_text(
             f"Loaded {os.path.basename(filepath)}\n\n"
@@ -595,14 +733,12 @@ class SWEditorApp(App):
 
     def action_save_file(self) -> None:
         if not self.current_file or not main_module.save_game_data:
-            self.query_one("#editor-panel", EditorPanel).show_text(
-                "No file loaded. Press Ctrl+O to open a save file."
-            )
+            self.notify("No file loaded.", severity="warning")
             return
         try:
             save_game(self.current_file)
             self.has_changes = False
-            self.sub_title = os.path.basename(self.current_file)
+            self.sub_title   = os.path.basename(self.current_file)
         except Exception as e:
             self.notify(f"Save failed: {e}", severity="error")
 
@@ -612,10 +748,9 @@ class SWEditorApp(App):
 
     @on(ValueChanged)
     def handle_value_changed(self) -> None:
-        """Any editing panel posts ValueChanged; we track the dirty state here."""
         if not self.has_changes:
             self.has_changes = True
-            self.sub_title = os.path.basename(self.current_file) + " ●"
+            self.sub_title   = os.path.basename(self.current_file) + " ●"
 
     # ------------------------------------------------------------------
     # Tree navigation
@@ -632,22 +767,16 @@ class SWEditorApp(App):
             panel.show_text("No save file loaded. Press Ctrl+O to open one.")
             return
 
-        self._show_panel(panel, data)
-
-    def _show_panel(self, panel: EditorPanel, data) -> None:
         if data == NODE_PARTY_CASH:
             panel.load_panel(CashEnergyPanel())
         elif data == NODE_PARTY_SHIP:
             panel.load_panel(ShipSoftwarePanel())
         elif isinstance(data, tuple):
             kind, crew_num = data
-            if kind == NODE_CREW_STATS:
-                panel.load_panel(CrewStatsPanel(crew_num))
-            elif kind == NODE_CREW_ABILITIES:
-                panel.load_panel(CrewAbilitiesPanel(crew_num))
+            if kind == NODE_CREW_PROFILE:
+                panel.load_panel(CrewProfilePanel(crew_num))
             elif kind == NODE_CREW_EQUIPMENT:
                 panel.load_panel(CrewEquipmentPanel(crew_num))
-
 
 # ============================================================================
 # ENTRY POINT
