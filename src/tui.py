@@ -33,7 +33,7 @@ from textual.message import Message
 from textual.screen import Screen
 from textual.validation import Number
 from textual.widgets import (
-    Header, Footer, Tree, Static, Label, Input, Button
+    Header, Footer, Tree, Static, Label, Input, Button, Select
 )
 
 # Handle imports for both pip-installed and direct execution
@@ -89,6 +89,8 @@ SHIP_FIELDS = [
     ("engine", "Engine"),
     ("laser",  "Laser"),
 ]
+
+EMPTY_SLOT = 0xFF   # Sentinel value for an empty equipment slot
 
 # ============================================================================
 # INTER-WIDGET MESSAGE
@@ -291,6 +293,104 @@ class CrewAbilitiesPanel(Vertical):
         if field in {k for k, _ in ABILITY_FIELDS}:
             main_module.save_game_data["crew"][self.crew_num]["abilities"][field] = val
             self.post_message(ValueChanged())
+
+
+# ============================================================================
+# EQUIPMENT PANEL
+# ============================================================================
+
+def _item_options(valid_set: set) -> list[tuple[str, int]]:
+    """Build an alphabetically-sorted (label, code) option list for a Select.
+    Empty Slot (0xFF) is always first."""
+    opts = sorted(
+        [(ITEM_NAMES.get(code, f"0x{code:02X}"), code) for code in valid_set],
+        key=lambda t: t[0],
+    )
+    return [("Empty Slot", EMPTY_SLOT)] + opts
+
+
+def _item_select(code: int, valid_set: set, widget_id: str) -> Select:
+    """Return a Select widget pre-set to the given item code."""
+    return Select(
+        _item_options(valid_set),
+        value=code,
+        allow_blank=False,
+        id=widget_id,
+    )
+
+
+class CrewEquipmentPanel(Vertical):
+    """Editing panel for a crew member's armor, weapons, and inventory."""
+
+    DEFAULT_CSS = """
+    CrewEquipmentPanel {
+        padding: 1 2;
+    }
+    CrewEquipmentPanel .field-label {
+        width: 14;
+        content-align: right middle;
+        padding: 0 1 0 0;
+        color: $text-muted;
+    }
+    CrewEquipmentPanel Select {
+        width: 1fr;
+    }
+    CrewEquipmentPanel .field-row {
+        height: auto;
+        padding-bottom: 1;
+    }
+    """
+
+    def __init__(self, crew_num: int, **kwargs):
+        super().__init__(**kwargs)
+        self.crew_num = crew_num
+
+    def compose(self) -> ComposeResult:
+        crew = main_module.save_game_data["crew"][self.crew_num]
+        name = crew["name"].strip() or f"Crew Member {self.crew_num}"
+        eq   = crew["equipment"]
+
+        yield Label(f"{name} — Equipment", classes="panel-title")
+
+        yield Label("Equipped", classes="panel-title")
+        with Horizontal(classes="field-row"):
+            yield Label("Armor:", classes="field-label")
+            yield _item_select(eq["armor"], VALID_ARMOR, "armor")
+        with Horizontal(classes="field-row"):
+            yield Label("Weapon:", classes="field-label")
+            yield _item_select(eq["weapon"], VALID_WEAPONS, "weapon")
+
+        yield Label("On-Hand Weapons", classes="panel-title")
+        for i in range(3):
+            with Horizontal(classes="field-row"):
+                yield Label(f"Slot {i + 1}:", classes="field-label")
+                yield _item_select(eq["onhand_weapons"][i], VALID_WEAPONS, f"onhand_{i}")
+
+        yield Label("Inventory", classes="panel-title")
+        for i in range(8):
+            with Horizontal(classes="field-row"):
+                yield Label(f"Slot {i + 1}:", classes="field-label")
+                yield _item_select(eq["inventory"][i], VALID_INVENTORY, f"inv_{i}")
+
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.value is Select.BLANK:
+            return
+        val      = int(event.value)
+        field_id = event.select.id
+        eq       = main_module.save_game_data["crew"][self.crew_num]["equipment"]
+
+        if field_id == "armor":
+            eq["armor"] = val
+        elif field_id == "weapon":
+            eq["weapon"] = val
+        elif field_id and field_id.startswith("onhand_"):
+            eq["onhand_weapons"][int(field_id[-1])] = val
+        elif field_id and field_id.startswith("inv_"):
+            eq["inventory"][int(field_id[-1])] = val
+        else:
+            return
+
+        self.post_message(ValueChanged())
 
 
 # ============================================================================
@@ -546,11 +646,7 @@ class SWEditorApp(App):
             elif kind == NODE_CREW_ABILITIES:
                 panel.load_panel(CrewAbilitiesPanel(crew_num))
             elif kind == NODE_CREW_EQUIPMENT:
-                # Stage 3: equipment dropdowns
-                panel.show_text(
-                    f"{self._crew_display_name(crew_num)} — Equipment\n\n"
-                    "(equipment editing coming in next stage)"
-                )
+                panel.load_panel(CrewEquipmentPanel(crew_num))
 
 
 # ============================================================================
